@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         QuickSchool Repas — vue propre + import menu PDF
-// @namespace    homelab.hondelange
-// @version      4.2
+// @namespace    quickschool-repas
+// @version      4.3
 // @description  Réorganise la page repas de Quickschool (cartes semaine/jour, un seul repas par jour, totaux) et permet d'importer le menu mensuel Sodexo en PDF pour l'afficher proprement, avec un (i) au survol de chaque jour.
 // @author       Hichiro
 // @license      MIT

@@ -2,6 +2,8 @@
 
 Userscript (Violentmonkey / Tampermonkey) pour la page de gestion des repas de Quickschool (`https://quickschool.be/repasinfo-*`).
 
+![Vue cartes](doc/01-vue-cartes.png)
+
 ## Ce qu'il fait
 
 - **Vue propre** : remplace la liste de mini-tableaux par des cartes *semaine → jour → repas*, triées chronologiquement, avec un compteur de repas réservés et le total en € par semaine.
@@ -9,6 +11,12 @@ Userscript (Violentmonkey / Tampermonkey) pour la page de gestion des repas de Q
 - **Interrupteur « Vue améliorée »** (pastille flottante en bas à droite, toujours accessible) pour revenir à la vue d'origine. L'état est mémorisé (`localStorage`, clé `qs-repas-enhanced`).
 - **Import du menu cantine (PDF Sodexo)** : bouton « Importer menu PDF » → sélection locale du fichier → lecture par pdf.js → affichage en cartes semaine/jour (potage, plat, dessert, allergènes) + export JSON. **Rien n'est envoyé sur le réseau.**
 - **Info-bulle (i)** sur chaque jour de la vue cartes : au survol, affiche « Potage » et « Plat » du jour (issus du PDF importé).
+
+### Aperçus
+
+| Menu PDF importé | Info-bulle (i) | Import du fichier |
+|---|---|---|
+| ![Menu PDF](doc/02-menu-pdf.png) | ![Info-bulle](doc/03-info-bulle.png) | ![Import](doc/04-import.png) |
 
 ## Installation
 
