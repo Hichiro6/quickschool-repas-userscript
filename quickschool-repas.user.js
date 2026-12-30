@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         QuickSchool Repas — vue propre + import menu PDF
 // @namespace    quickschool-repas
-// @version      4.3
+// @version      4.4
 // @description  Réorganise la page repas de Quickschool (cartes semaine/jour, un seul repas par jour, totaux) et permet d'importer le menu mensuel Sodexo en PDF pour l'afficher proprement, avec un (i) au survol de chaque jour.
 // @author       Hichiro
 // @license      MIT
@@ -323,11 +323,18 @@
      PARTIE 2 — import du menu Sodexo (PDF) et affichage
      ========================================================= */
 
+  /* ===== PARSER:BEGIN =====
+     Fonctions pures (aucun accès au DOM) : testées par tests/parser.test.mjs */
   const STOP_MARKERS = ['Recette belge', 'Recette ', 'Plat contenant', 'Repas végétarien',
     'Produit issu', 'Nos préparations', 'CONSERVATION', 'DE SAISON', 'Légumes produits',
     'Fruits produits', 'Fruits européens', 'Fournisseurs locaux', 'Produits de saison',
-    'Agriculture responsable'];
-  const SIDEBAR_X = 610;   // colonne « informations complémentaires » à droite de la grille
+    'Agriculture responsable', 'Calendrier des fruits', 'Saviez-vous', 'Les viandes',
+    'La volaille', 'Les pommes de terre', 'Le lait provient'];
+
+  const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi'];
+  const ALLERGEN_RE = /(céleri|celeri|gluten|blé|blé|seigle|orge|avoine|épeautre|lait|oeuf|œuf|poissons?|crustacés|mollusques|soja|moutarde|sulfites|sésame|amandes?|arachides?|lupin|noisettes?|noix|pistaches?|macadamia|pécan|cajou|coque|anhydride)/i;
+
+  const stripPunct = t => t.replace(/^[,;()\s]+|[,;()\s]+$/g, '');
 
   const sanitize = s => {
     let out = s;
@@ -339,56 +346,44 @@
     return (out === '0' || out === '') ? '' : out;
   };
 
-  /** pdf.js exige un worker ; on le récupère en blob (CORS-safe, same-origin). */
-  async function ensurePdfWorker() {
-    if (window.pdfjsLib.GlobalWorkerOptions.workerSrc) return;
-    const url = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
-    try {
-      const r = await fetch(url);
-      const t = await r.text();
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-        URL.createObjectURL(new Blob([t], { type: 'text/javascript' }));
-    } catch (e) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = url;
+  /** une ligne est-elle une ligne d'allergènes ? (au moins la moitié de tokens connus) */
+  function isAllergenLine(line) {
+    const toks = line.text.split(/\s+/).filter(Boolean);
+    if (!toks.length || line.text === '0') return false;
+    let hit = 0, known = 0;
+    for (const raw of toks) {
+      const t = stripPunct(raw);
+      if (!t) continue;
+      known++;
+      if (ALLERGEN_RE.test(t)) hit++;
     }
+    if (!known) return false;
+    const hasComma = /,/.test(line.text);
+    return (hit / known >= 0.5) || (hasComma && hit / known >= 0.3);
   }
 
-  /** mots extraits par pdf.js, ramenés dans un repère « haut de page » en points */
-  async function wordsFromPdf(arrayBuffer) {
-    await ensurePdfWorker();
-    const pdf = await window.pdfjsLib.getDocument({
-      data: new Uint8Array(arrayBuffer), useWorkerFetch: false, isEvalSupported: false
-    }).promise;
-    const words = [];
-    for (let p = 1; p <= pdf.numPages; p++) {
-      const page = await pdf.getPage(p);
-      const view = page.view;                 // [x0, y0, x1, y1] en points PDF
-      const top = view[3];
-      const tc = await page.getTextContent();
-      for (const it of tc.items) {
-        if (!it.str || !it.str.trim()) continue;
-        const f = it.transform;
-        const x = f[4];
-        const yTop = top - f[5];              // y depuis le haut (ligne de base)
-        const h = it.height || 10;
-        const width = it.width || 0;
-        const str = it.str;
-        const re = /\S+/g;
-        let m;
-        while ((m = re.exec(str))) {
-          const start = m.index, len = m[0].length;
-          const x0 = x + (start / str.length) * width;
-          const x1 = x0 + (len / str.length) * width;
-          words.push({ x0, x1, y0: yTop - h, t: m[0] });
-        }
+  /** regroupe les mots en lignes (y0 à ±3 pt) puis texte par ligne */
+  function groupLines(words) {
+    const sorted = words.slice().sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+    const lines = [];
+    for (const w of sorted) {
+      const last = lines[lines.length - 1];
+      if (last && Math.abs(w.y0 - last.y) <= 3) {
+        last.words.push(w);
+        last.y = (last.y * (last.words.length - 1) + w.y0) / last.words.length;
+      } else {
+        lines.push({ y: w.y0, words: [w] });
       }
     }
-    return words;
+    for (const l of lines) {
+      l.words.sort((a, b) => a.x0 - b.x0);
+      l.text = norm(l.words.map(w => w.t).join(' '));
+    }
+    return lines;
   }
 
   function findHeaders(W) {
     const heads = [];
-    const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi'];
     for (const w of W) {
       if (!WEEKDAYS.includes(w.t.toLowerCase())) continue;
       const same = W.filter(u => Math.abs(u.y0 - w.y0) < 1.5 && u.x0 >= w.x0 - 1)
@@ -400,11 +395,12 @@
         parts.push(u);
         last = u.x1;
       }
-      const m = (' ' + parts.map(p => p.t).join(' ')).match(/(\w+)\s+(\d{1,2})\s+(\w+)\s+(\d{4})/);
+      const m = (' ' + parts.map(p => p.t).join(' '))
+        .match(/([A-Za-zÀ-ÿ]+)\s+(\d{1,2})\s+([A-Za-zÀ-ÿ]+)\s+(\d{4})/);
       if (m && MONTHS[m[3].toLowerCase()] != null) {
         heads.push({
           x0: w.x0, x1: last, y: w.y0,
-          date: `${String(m[4]).padStart(4, '0')}-${String(MONTHS[m[3].toLowerCase()]).padStart(2, '0')}-${String(Number(m[2])).padStart(2, '0')}`
+          date: `${m[4]}-${String(MONTHS[m[3].toLowerCase()]).padStart(2, '0')}-${String(Number(m[2])).padStart(2, '0')}`
         });
       }
     }
@@ -422,56 +418,64 @@
     return weeks;
   }
 
-  const flatten = lst => {
-    if (!lst.length) return '';
-    const s = lst.slice().sort((a, b) => (Math.round(a.y0 / 2) - Math.round(b.y0 / 2)) || (a.x0 - b.x0));
-    return norm(s.map(w => w.t).join(' '));
-  };
-
   function parseMenu(words) {
-    const W = words.filter(w => w.x0 < SIDEBAR_X);
-    const weeks = splitWeeks(findHeaders(W));
+    const W = words.filter(w => w.t != null);
+    const heads = findHeaders(W);
+    if (!heads.length) return [];
+    const weeks = splitWeeks(heads);
+
+    // pas vertical entre semaines : médiane des écarts entre lignes d'en-tête
+    const ys = [...new Set(weeks.map(w => Math.round(w[0].y)))].sort((a, b) => a - b);
+    const gaps = [];
+    for (let i = 1; i < ys.length; i++) gaps.push(ys[i] - ys[i - 1]);
+    gaps.sort((a, b) => a - b);
+    const pitch = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 80;
+
     const doc = [];
     for (const wk of weeks) {
       const centers = wk.map(h => (h.x0 + h.x1) / 2);
-      const bounds = [Number.NEGATIVE_INFINITY]
+      const colPitch = centers.length > 1
+        ? (centers[centers.length - 1] - centers[0]) / (centers.length - 1)
+        : 110;
+      const bounds = [wk[0].x0 - 30]
         .concat(centers.slice(1).map((c, i) => (centers[i] + c) / 2))
-        .concat([SIDEBAR_X]);
+        .concat([centers[centers.length - 1] + colPitch * 0.55]);
       const y0 = wk[0].y;
-      const nxt = weeks.filter(w2 => w2[0].y > y0).map(w2 => w2[0].y);
-      const yend = (nxt.length ? Math.min(...nxt) : 700) - 1;
+      const nextYs = weeks.filter(w2 => w2[0].y > y0 + 2).map(w2 => w2[0].y);
+      const yend = nextYs.length ? Math.min(...nextYs) - 1.5 : y0 + pitch * 1.05;
 
       wk.forEach((h, ci) => {
         const lo = bounds[ci], hi = bounds[ci + 1];
-        const sel = W.filter(w => {
-          const cx = (w.x0 + w.x1) / 2;
-          return cx >= lo && cx < hi && w.y0 >= y0 - 1 && w.y0 < yend;
-        });
-        const band = { soup: [], soup_al: [], main: [], main_al: [], dessert: [], dessert_al: [] };
-        for (const w of sel) {
-          const d = w.y0 - y0;
-          if (d < 4) continue;
-          else if (d < 10) band.soup.push(w);
-          else if (d < 18) band.soup_al.push(w);
-          else if (d < 50) band.main.push(w);
-          else if (d < 63.5) band.main_al.push(w);
-          else if (d < 70) band.dessert.push(w);
-          else band.dessert_al.push(w);
+        const cellWords = W.filter(w => w.x0 >= lo && w.x0 < hi && w.y0 > y0 + 2 && w.y0 < yend);
+        const lines = groupLines(cellWords).filter(l => l.text);
+
+        // segments : contenu (potage/plat/dessert) vs allergènes
+        const segs = [];
+        for (const l of lines) {
+          const kind = isAllergenLine(l) ? 'al' : (l.text === '0' ? 'zero' : 'content');
+          const prev = segs[segs.length - 1];
+          if (prev && prev.kind === kind) prev.text = norm(prev.text + ' ' + l.text);
+          else segs.push({ kind, text: l.text });
         }
+        const content = segs.filter(s => s.kind === 'content');
+        const pick = i => content[i] ? sanitize(content[i].text) : '';
+        const alAfter = i => {
+          if (!content[i]) return '';
+          const nxt = segs[segs.indexOf(content[i]) + 1];
+          return nxt && nxt.kind === 'al' ? sanitize(nxt.text) : '';
+        };
         doc.push({
           date: h.date,
-          soup: sanitize(flatten(band.soup)),
-          soup_allergens: sanitize(flatten(band.soup_al)),
-          main: sanitize(flatten(band.main)),
-          main_allergens: sanitize(flatten(band.main_al)),
-          dessert: sanitize(flatten(band.dessert)),
-          dessert_allergens: sanitize(flatten(band.dessert_al)),
+          soup: pick(0), soup_allergens: alAfter(0),
+          main: pick(1), main_allergens: alAfter(1),
+          dessert: pick(2), dessert_allergens: alAfter(2),
         });
       });
     }
     doc.sort((a, b) => a.date.localeCompare(b.date));
     return doc;
   }
+  /* ===== PARSER:END ===== */
 
   /* ---------- (i) au survol : potage + plat du jour ---------- */
   function attachMenuInfo() {
