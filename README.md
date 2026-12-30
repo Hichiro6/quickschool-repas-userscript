@@ -18,6 +18,10 @@ Userscript (Violentmonkey / Tampermonkey) pour la page de gestion des repas de Q
 |---|---|---|
 | ![Menu PDF](doc/02-menu-pdf.png) | ![Info-bulle](doc/03-info-bulle.png) | ![Import](doc/04-import.png) |
 
+Le PDF à importer est celui envoyé chaque mois par l'école (`no-reply@quickschool.be`, objet « Menu … et réservations repas ») :
+
+![Mail reçu](doc/05-mail.png)
+
 ## Installation
 
 ### Violentmonkey (Firefox, Chrome, Edge, Opera)
