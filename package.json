@@ -1,0 +1,13 @@
+{
+  "name": "quickschool-repas-userscript",
+  "version": "4.5.0",
+  "private": true,
+  "description": "Userscript Violentmonkey pour la page repas de Quickschool (vue cartes + import menu PDF Sodexo).",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^27.0.0"
+  }
+}

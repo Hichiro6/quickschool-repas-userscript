@@ -69,16 +69,30 @@ Testé sur 21 PDF réels (septembre 2024 → janvier 2027), qui couvrent 4 mises
 ### Tests
 
 ```bash
-node --test tests/parser.test.mjs
+npm install       # jsdom, uniquement pour le test DOM
+npm test
 ```
 
-Les fixtures `tests/fixtures/*.words.json` sont des listes de mots `[x0, x1, y0, token]` extraites de vrais menus — pas de PDF dans le dépôt. Les tests extraient le bloc `PARSER:BEGIN/END` du userscript et vérifient le nombre de jours, l'ordre des dates et des valeurs exactes sur plusieurs mises en page.
+- `tests/parser.test.mjs` — extrait le bloc `PARSER:BEGIN/END` du userscript et vérifie le nombre de jours, l'ordre des dates et des valeurs exactes sur 5 fixtures `tests/fixtures/*.words.json` (listes `[x0, x1, y0, token]` issues de vrais menus — pas de PDF dans le dépôt).
+- `tests/dom.test.mjs` — charge le userscript complet dans jsdom sur deux extraits réels de la page QuickSchool : repas clôturés (`<font class="pl-4">`) et repas encore réservables (`<label class="pl-4" for="jr…">`). Test ignoré si jsdom n'est pas installé.
+
+### Deux marquages différents sur la page
+
+QuickSchool n'émet pas le même HTML selon l'état du repas :
+
+| État | Date | Intitulé |
+|---|---|---|
+| clôturé (délai dépassé / autre parent / facturé) | `<font class="pl-4">` | `<font class="pl-10">` |
+| encore réservable | `<label class="pl-4" for="jrNNN">` | `<label class="pl-10" id="lbNNN">` |
+
+Le script lit les quatre variantes (et retombe sur les `id="jr…"` / `id="lb…"` si besoin) : c'est ce qui manquait pour les mois dont les réservations ne sont pas encore ouvertes.
 
 ## Limites connues
 
 - La mise en page Sodexo peut changer (le PDF est un export Excel) : si les en-têtes de semaine ne sont plus reconnus, le parseur renvoie 0 jour et le script affiche « Aucun jour trouvé dans ce PDF ».
 - Certains PDF contiennent des cellules dont le texte est collé sans espace (« Steak haché de bœuf poêléSauce au poivre rose… ») ou des lignes qui se chevauchent (Crème de volaille + Persil) : le texte est alors fusionné, sans moyen fiable de le recoller.
 - Les allergènes peuvent être tronqués par les colonnes voisines sur certains jours.
+- Un mois sans aucune ligne de repas (réservations pas encore ouvertes et rien d'encore programmé) laisse simplement la vue d'origine : le script n'insère sa section que s'il trouve au moins un `input.validday`.
 - L'info-bulle ne s'affiche que pour les dates couvertes par le PDF importé.
 
 ## Licence

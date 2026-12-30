@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         QuickSchool Repas — vue propre + import menu PDF
 // @namespace    quickschool-repas
-// @version      4.4
+// @version      4.5
 // @description  Réorganise la page repas de Quickschool (cartes semaine/jour, un seul repas par jour, totaux) et permet d'importer le menu mensuel Sodexo en PDF pour l'afficher proprement, avec un (i) au survol de chaque jour.
 // @author       Hichiro
 // @license      MIT
@@ -139,8 +139,12 @@
 
     const meals = inputs.map(inp => {
       const td = inp.closest('td') || inp.parentElement;
-      const dateEl = td.querySelector('font.pl-4') || td.querySelector('font');
-      const mealEl = td.querySelector('font.pl-10');
+      // Le site alterne deux marquages : <font class="pl-4"> (repas clôturé) et
+      // <label class="pl-4" for="jrID"> / <label class="pl-10" id="lbID"> (repas encore réservable).
+      const dateEl = td.querySelector('font.pl-4') || td.querySelector('label.pl-4')
+        || td.querySelector('[id^="jr"]') || td.querySelector('font');
+      const mealEl = td.querySelector('font.pl-10') || td.querySelector('label.pl-10')
+        || td.querySelector('[id^="lb"]');
       const dm = txt(dateEl).match(/(\d{2})\/(\d{2})\/(\d{4})/);
       const date = dm ? new Date(+dm[3], +dm[2] - 1, +dm[1]) : null;
       const raw = txt(mealEl);
